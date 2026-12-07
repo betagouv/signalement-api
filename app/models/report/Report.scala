@@ -41,6 +41,12 @@ case class Report(
     email: EmailAddress,
     consumerPhone: Option[String] = None,
     consumerReferenceNumber: Option[String] = None,
+    // TODO SC-29: new reports always have contactAgreement = true (the website no longer offers to stay anonymous).
+    // Kept because existing reports have false. Anonymity handling to remove once that is settled
+    // (data migration or decision to keep the history): ExcelColumnsService, ZipEntryName, ReportOrchestrator,
+    // ReportToExternal, ReportRepository (contactAgreement filter and pro full-text search), Report.toJson (consumer
+    // fields hidden for pros), the pdfs/report*.html and mails/consumer/reportAcknowledgment.html templates,
+    // the contact_agreement column, and the dashboard (columns, filter, ReportConsumer, ReportPro).
     contactAgreement: Boolean,
     forwardToReponseConso: Boolean = false,
     status: ReportStatus = ReportStatus.NA,

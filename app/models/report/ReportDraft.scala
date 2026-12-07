@@ -42,6 +42,9 @@ case class ReportDraft(
     email: EmailAddress,
     consumerPhone: Option[String],
     consumerReferenceNumber: Option[String],
+    // TODO SC-29: the website no longer offers to stay anonymous towards the company, it always sends true.
+    // false is still accepted on purpose (existing reports, old drafts, other clients).
+    // To remove later, together with the anonymity handling listed on Report.contactAgreement.
     contactAgreement: Boolean,
     forwardToReponseConso: Option[Boolean] = Some(false),
     fileIds: List[ReportFileId],
