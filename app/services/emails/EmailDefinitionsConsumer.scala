@@ -17,6 +17,7 @@ import services.emails.EmailsExamplesUtils._
 import utils.Country
 import utils.EmailAddress
 import utils.FrontRoute
+import utils.URL
 
 import java.util.Locale
 
@@ -47,6 +48,28 @@ object EmailDefinitionsConsumer {
 
   case object ConsumerReportAcknowledgment extends EmailDefinition {
     override val category = Consumer
+
+    // Réalité de production : une entreprise étrangère n'a pas de SIRET, donc pas d'entreprise rattachée au signalement
+    private def foreignCompanyExample(country: Country, isDispute: Boolean): (EmailAddress, MessagesApi) => BaseEmail =
+      (recipient, messagesApi) =>
+        Email(
+          genReport.copy(
+            status = ReportStatus.NA,
+            tags = if (isDispute) List(ReportTag.LitigeContractuel) else Nil,
+            companyId = None,
+            companySiret = None,
+            companyName = Some("Foreign Company Ltd"),
+            companyBrand = None,
+            companyAddress = Address(country = Some(country)),
+            websiteURL = WebsiteURL(Some(URL("https://www.foreign-company.example")), Some("foreign-company.example")),
+            email = recipient
+          ),
+          None,
+          None,
+          genEvent,
+          Nil,
+          messagesApi
+        )
 
     override def examples =
       Seq(
@@ -97,93 +120,27 @@ object EmailDefinitionsConsumer {
               messagesApi
             )
           ),
-        "report_ack_case_euro" ->
-          ((recipient, messagesApi) =>
-            Email(
-              genReport.copy(
-                status = ReportStatus.NA,
-                companyAddress = Address(country = Some(Country.Italie)),
-                email = recipient
-              ),
-              None,
-              Some(genCompany),
-              genEvent,
-              Nil,
-              messagesApi
-            )
-          ),
-        "report_ack_case_euro_and_dispute" ->
-          ((recipient, messagesApi) =>
-            Email(
-              genReport.copy(
-                status = ReportStatus.NA,
-                tags = List(ReportTag.LitigeContractuel),
-                companyAddress = Address(country = Some(Country.Islande)),
-                email = recipient
-              ),
-              None,
-              Some(genCompany),
-              genEvent,
-              Nil,
-              messagesApi
-            )
-          ),
-        "report_ack_case_andorre" ->
-          ((recipient, messagesApi) =>
-            Email(
-              genReport.copy(
-                status = ReportStatus.NA,
-                companyAddress = Address(country = Some(Country.Andorre)),
-                email = recipient
-              ),
-              None,
-              Some(genCompany),
-              genEvent,
-              Nil,
-              messagesApi
-            )
-          ),
-        "report_ack_case_andorre_and_dispute" ->
-          ((recipient, messagesApi) =>
-            Email(
-              genReport.copy(
-                status = ReportStatus.NA,
-                tags = List(ReportTag.LitigeContractuel),
-                companyAddress = Address(country = Some(Country.Andorre)),
-                email = recipient
-              ),
-              None,
-              Some(genCompany),
-              genEvent,
-              Nil,
-              messagesApi
-            )
-          ),
-        "report_ack_case_suisse" ->
-          ((recipient, messagesApi) =>
-            Email(
-              genReport.copy(
-                status = ReportStatus.NA,
-                companyAddress = Address(country = Some(Country.Suisse)),
-                email = recipient
-              ),
-              None,
-              Some(genCompany),
-              genEvent,
-              Nil,
-              messagesApi
-            )
-          ),
-        "report_ack_case_suisse_and_dispute" -> ((recipient, messagesApi) =>
+        "report_ack_case_euro"                -> foreignCompanyExample(Country.Italie, isDispute = false),
+        "report_ack_case_euro_and_dispute"    -> foreignCompanyExample(Country.Islande, isDispute = true),
+        "report_ack_case_andorre"             -> foreignCompanyExample(Country.Andorre, isDispute = false),
+        "report_ack_case_andorre_and_dispute" -> foreignCompanyExample(Country.Andorre, isDispute = true),
+        "report_ack_case_suisse"              -> foreignCompanyExample(Country.Suisse, isDispute = false),
+        "report_ack_case_suisse_and_dispute"  -> foreignCompanyExample(Country.Suisse, isDispute = true),
+        "report_ack_case_company_not_identified" -> ((recipient, messagesApi) =>
           Email(
+            // Signalement d'un site internet non rattaché à une entreprise : pas de SIRET, donc statut NA
             genReport.copy(
               status = ReportStatus.NA,
-              tags = List(ReportTag.LitigeContractuel),
-              companyAddress = Address(country = Some(Country.Suisse)),
+              companyId = None,
+              companySiret = None,
+              companyName = None,
+              companyBrand = None,
+              companyAddress = Address.Empty,
+              websiteURL = WebsiteURL(Some(URL("https://www.unknown-shop.example")), Some("unknown-shop.example")),
               email = recipient
             ),
             None,
-            Some(genCompany),
+            None,
             genEvent,
             Nil,
             messagesApi
@@ -204,36 +161,8 @@ object EmailDefinitionsConsumer {
               messagesApi
             )
           ),
-        "report_ack_case_abroad_default" ->
-          ((recipient, messagesApi) =>
-            Email(
-              genReport.copy(
-                status = ReportStatus.NA,
-                companyAddress = Address(country = Some(Country.Bahamas)),
-                email = recipient
-              ),
-              None,
-              Some(genCompany),
-              genEvent,
-              Nil,
-              messagesApi
-            )
-          ),
-        "report_ack_case_abroad_default_and_dispute" -> ((recipient, messagesApi) =>
-          Email(
-            genReport.copy(
-              status = ReportStatus.NA,
-              tags = List(ReportTag.LitigeContractuel),
-              companyAddress = Address(country = Some(Country.Bahamas)),
-              email = recipient
-            ),
-            None,
-            Some(genCompany),
-            genEvent,
-            Nil,
-            messagesApi
-          )
-        )
+        "report_ack_case_abroad_default"             -> foreignCompanyExample(Country.Bahamas, isDispute = false),
+        "report_ack_case_abroad_default_and_dispute" -> foreignCompanyExample(Country.Bahamas, isDispute = true)
       )
 
     final case class Email(
@@ -248,7 +177,7 @@ object EmailDefinitionsConsumer {
       implicit private val messagesProvider: MessagesProvider = MessagesImpl(lang, messagesApi)
 
       override val recipients: List[EmailAddress] = List(report.email)
-      override val subject: String                = messagesApi("ReportAckEmail.subject")(lang)
+      override val subject: String                = messagesApi("ReportAckEmail.subject", report.id.toString)(lang)
 
       override def getBody: (FrontRoute, EmailAddress) => String = (frontRoute, _) =>
         views.html.mails.consumer

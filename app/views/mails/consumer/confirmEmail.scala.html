@@ -1,25 +1,35 @@
 @import utils.EmailAddress
 @import utils.FrontRoute
-@import java.util.UUID
+@import views.html.mails.consumer.components
 
 @(email: EmailAddress, confirmationCode: String)(implicit frontRoute: FrontRoute, contactAddress: EmailAddress, messageProvider: MessagesProvider)
+
+@brandLink = {@components.link(frontRoute.website.url.toString)(components.brand())}
 
 @views.html.mails.layout(Messages("ConsumerValidateEmail.title")) {
     <p>
         @Messages("ConsumerValidateEmail.hello")
     </p>
-    <p>
-        @Messages("ConsumerValidateEmail.activationCode")
-        <b><span style="color: rgba(0, 0, 0, 54)">SC-</span>@confirmationCode</b>
-    </p>
+
+    @components.box("summary") {
+        <div style="text-align: center">
+            <div style="font-size: 18px">
+                @Messages("ConsumerValidateEmail.activationCode")
+            </div>
+            <div style="font-size: 36px; font-weight: bold; margin-top: 8px; letter-spacing: 1px">
+                SC-@confirmationCode
+            </div>
+        </div>
+    }
 
     <p>
-        <i>@Messages("ConsumerValidateEmail.team")</i>
+        @Html(Messages("ConsumerValidateEmail.enterCode", brandLink))
     </p>
 
-    <hr />
-    @Messages("ConsumerValidateEmail.emailInfo", frontRoute.website.url)
-    <ul>
-        <li>@Messages("ConsumerValidateEmail.notRequested")</li>
-    </ul>
+    @components.sectionTitle {@Messages("ConsumerValidateEmail.notRequested.title")}
+    <p style="margin-top: 0">
+        @Html(Messages("ConsumerValidateEmail.notRequested.text", brandLink))
+    </p>
+
+    @components.signature()
 }

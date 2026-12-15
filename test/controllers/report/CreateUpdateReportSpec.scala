@@ -63,9 +63,9 @@ object CreateReportFromDomTom extends CreateUpdateReportSpec {
       )}
          And send an acknowledgment mail to the consumer                    ${mailMustHaveBeenSent(
         draftReport.email,
-        "Votre signalement",
+        s"Votre réclamation n° ${report.id} est enregistrée",
         views.html.mails.consumer.reportAcknowledgment(report, None, Some(company), Nil).toString,
-        attachmentService.attachmentSeqForWorkflowStepN(2, Locale.FRENCH)
+        attachmentService.defaultAttachments
       )}
     """
 }
@@ -95,9 +95,9 @@ object CreateReportForProWithoutAccount extends CreateUpdateReportSpec {
       )}
          And send an acknowledgment mail to the consumer                      ${mailMustHaveBeenSent(
         draftReport.email,
-        "Votre signalement",
+        s"Votre réclamation n° ${report.id} est enregistrée",
         views.html.mails.consumer.reportAcknowledgment(report, None, Some(anotherCompany), Nil).toString,
-        attachmentService.attachmentSeqForWorkflowStepN(2, Locale.FRENCH)
+        attachmentService.defaultAttachments
       )}
     """
 }
@@ -126,9 +126,9 @@ object CreateReportForProWithActivatedAccount extends CreateUpdateReportSpec {
       )}
          And send an acknowledgment mail to the consumer                ${mailMustHaveBeenSent(
         draftReport.email,
-        "Votre signalement",
+        s"Votre réclamation n° ${report.id} est enregistrée",
         views.html.mails.consumer.reportAcknowledgment(report, None, Some(existingCompany), Nil).toString,
-        attachmentService.attachmentSeqForWorkflowStepN(2, Locale.FRENCH)
+        attachmentService.defaultAttachments
       )}
          And create an event "EMAIL_CONSUMER_ACKNOWLEDGMENT"            ${eventMustHaveBeenCreatedWithAction(
         ActionEvent.EMAIL_CONSUMER_ACKNOWLEDGMENT
@@ -168,9 +168,9 @@ object CreateReportOnDangerousProduct extends CreateUpdateReportSpec {
       )}
          And send an acknowledgment mail to the consumer                ${mailMustHaveBeenSent(
         draftReport.email,
-        "Votre signalement",
+        s"Votre réclamation n° ${report.id} est enregistrée",
         views.html.mails.consumer.reportAcknowledgment(report, None, Some(existingCompany), Nil).toString,
-        attachmentService.attachmentSeqForWorkflowStepN(2, Locale.FRENCH)
+        attachmentService.defaultAttachments
       )}
     """
 }

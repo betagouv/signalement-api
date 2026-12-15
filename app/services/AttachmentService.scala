@@ -78,7 +78,7 @@ class AttachmentService(environment: Environment, pdfService: PDFService, frontR
       files: Seq[ReportFile],
       messagesProvider: MessagesProvider
   ): Seq[Attachment] =
-    needWorkflowSeqForWorkflowStepN(2, report) ++
+    defaultAttachments ++
       Seq(
         AttachmentData(
           "Signalement.pdf",

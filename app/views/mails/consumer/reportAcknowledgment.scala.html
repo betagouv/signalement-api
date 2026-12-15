@@ -1,278 +1,238 @@
-@import utils.EmailAddress
 @import models.report.ReportStatus
 @import utils.FrontRoute
 @import utils.Country
 @import models.report._
 @import models.report.ReportTag
 @import models.company.Company
-@import services.AttachmentService
-@import java.util.Locale
 @import repositories.subcategorylabel.SubcategoryLabel
+@import views.html.mails.consumer.components
+@import java.time.format.DateTimeFormatter
 @(report: Report, subcategoryLabel: Option[SubcategoryLabel], maybeCompany: Option[Company], files: List[ReportFile] = Nil, isPDF: Boolean = false)(implicit frontRoute: FrontRoute, messageProvider: MessagesProvider)
 
+@* Texte d'aperçu dans la messagerie : le produit dangereux est prioritaire, puis l'entreprise étrangère, puis l'entreprise non identifiée *@
+@preheader = @{
+    val isForeign = report.status == ReportStatus.NA && report.companyAddress.country.isDefined
+    val isCompanyNotIdentified =
+        report.companyId.isEmpty && !isQuestion && report.status != ReportStatus.InformateurInterne
+    val key =
+        if (report.tags.contains(ReportTag.ProduitDangereux)) "dangerousProduct"
+        else if (isForeign) "foreignCompany"
+        else if (isCompanyNotIdentified) "companyNotIdentified"
+        else "default"
+    Messages(s"ReportAckEmail.preheader.$key")
+}
+@isDangerousProduct = @{ report.tags.contains(ReportTag.ProduitDangereux) }
+@isQuestion = @{
+    report.status == ReportStatus.NA && report.companyAddress.country.isEmpty && report.tags.contains(ReportTag.ReponseConso)
+}
+@companyName = @{ maybeCompany.map(_.name).orElse(report.companyName) }
+@companyAddress = @{
+    maybeCompany
+        .map(c => if (c.isPublic) c.address.toArray else c.address.toPrivateArray)
+        .getOrElse(report.companyAddress.toArray)
+        .mkString(", ")
+}
+@problem = @{
+    (ReportCategory.displayValue(report.category) :: SubcategoryLabel.translateSubcategories(report, subcategoryLabel).subcategories)
+        .mkString(" > ")
+}
+@rappelConsoLink = {@components.link("https://rappel.conso.gouv.fr")(Html("Rappel.conso.gouv<i>.fr</i>"))}
+
+@line(text: String) = {
+    <div style="margin: 4px 0">@text</div>
+}
+@bullet(content: Html) = {
+    <li style="margin-bottom: 8px">@content</li>
+}
+
+@dangerousProductBlock = {
+    @components.box("alert") {
+        <p style="margin: 0 0 8px">
+            <b>@Messages("ReportAckEmail.dangerousProduct.title")</b><br />
+            @Messages("ReportAckEmail.dangerousProduct.ifYouHaveIt")
+        </p>
+        <ol style="margin: 0; padding-left: 24px">
+            @bullet(Html(Messages("ReportAckEmail.dangerousProduct.step1")))
+            @bullet(Html(Messages("ReportAckEmail.dangerousProduct.step2", rappelConsoLink)))
+            @bullet(Html(Messages("ReportAckEmail.dangerousProduct.step3")))
+            @bullet(Html(Messages("ReportAckEmail.dangerousProduct.step4", rappelConsoLink)))
+            @bullet(Html(Messages("ReportAckEmail.dangerousProduct.step5")))
+        </ol>
+        @components.button("https://rappel.conso.gouv.fr", Messages("ReportAckEmail.dangerousProduct.button"))
+    }
+}
+
+@pharosBlock = {
+    @components.sectionTitle {@Messages("ReportAckEmail.illegalContent.title")}
+    <p style="margin: 0 0 8px">
+        @Html(Messages("ReportAckEmail.illegalContent.text", components.link("https://internet-signalement.gouv.fr")(Html("Pharos"))))
+    </p>
+    <ul style="margin: 0; padding-left: 24px">
+        @bullet(Html(Messages("ReportAckEmail.illegalContent.childAbuse")))
+        @bullet(Html(Messages("ReportAckEmail.illegalContent.racism")))
+        @bullet(Html(Messages("ReportAckEmail.illegalContent.terrorism")))
+    </ul>
+}
+
+@* Type de pays étranger : le premier cas qui correspond s'applique *@
+@foreignCountryKind(country: Country) = @{
+    if (Country.countries.filter(_.european).contains(country)) "european"
+    else if (country == Country.Andorre) "andorra"
+    else if (country.transfer) "transfer"
+    else "other"
+}
+
+@savedInDgccrfBasesBlock = {
+    @components.sectionTitle {@Messages("ReportAckEmail.whatWillHappen")}
+    <ul style="margin: 0; padding-left: 24px">
+        @bullet(Html(Messages("ReportAckEmail.savedInDgccrfBases")))
+    </ul>
+}
+
+@companyNotIdentifiedBlock = {
+    <p>@Messages("ReportAckEmail.companyNotIdentified")</p>
+    @savedInDgccrfBasesBlock
+}
+
+@summaryBlock = {
+    @components.box("summary", Some(Messages("ReportAckEmail.summary.title"))) {
+        @line(Messages("ReportAckEmail.summary.number", report.id.toString))
+        @line(Messages("ReportAckEmail.summary.date", report.creationDate.format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))))
+        @companyName.map { name => @line(Messages("ReportAckEmail.summary.company", name)) }
+        @report.companySiret.map { siret => @line(Messages("ReportAckEmail.summary.siret", siret.value)) }
+        @if(companyAddress.nonEmpty) { @line(Messages("ReportAckEmail.summary.address", companyAddress)) }
+        @report.shortURL().map { url => @line(Messages("ReportAckEmail.summary.website", url)) }
+        @report.vendor.map { vendor => @line(Messages("ReportAckEmail.vendorName", vendor)) }
+        @report.influencer.map { influencer =>
+            @line(Messages("ReportAckEmail.influencerName", influencer.name))
+            @line(Messages("ReportAckEmail.socialNetwork", influencer.socialNetwork.map(_.entryName).orElse(influencer.otherSocialNetwork).getOrElse("")))
+        }
+    }
+}
+
+@detailBlock = {
+    @components.box("detail", Some(Messages("ReportAckEmail.details.title"))) {
+        @line(Messages("ReportAckEmail.details.problem", problem))
+        @report.details.map { detailInputValue =>
+            <div style="margin: 4px 0">@Html(detailInputValue.label) @Html(detailInputValue.value)</div>
+        }
+    }
+}
 
 @contentBlock() = {
     <p>
-    @Messages("ReportAckEmail.hello", report.firstName, report.lastName)
+        @Messages("ReportAckEmail.hello", report.firstName, report.lastName)
     </p>
-@report.status match {
-    case ReportStatus.InformateurInterne => {
-        <p>
-            <b>@Messages("ReportAckEmail.reportSubmitted")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.employeeOfReportedCompany")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.reportNotSentToCompany")
-        </p>
-        <p>
-            <b>@Messages("ReportAckEmail.fraudInvestigatorsInformed")</b>
-        </p>
+
+    @components.title {
+        @if(isQuestion) { @Messages("ReportAckEmail.questionTitle") } else { @Messages("ReportAckEmail.title") }
     }
-    case ReportStatus.NA if report.companyAddress.country.isDefined => {
-        <p>
-            <b>@Messages("ReportAckEmail.reportSubmitted")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.foreignCompanyReported", report.companyAddress.country.get.name)
-        </p>
-        <p>
-        @Messages("ReportAckEmail.reportNotTransmittedToCompany")
-        </p>
-        @report.companyAddress.country match {
-            case Some(country) if Country.countries.filter(_.european).contains(country) => {
-                <p>
-                @Html(Messages("ReportAckEmail.submitToEuropeanConsumersCenter", "https://www.europe-consommateurs.eu/fr/une-question-une-reclamation"))
-                </p>
-                <p>
-                @Html(Messages("ReportAckEmail.submitToPharos"))
-                </p>
-            }
-            case Some(country) if country == Country.Andorre => {
-                <p>
-                @Html(Messages("ReportAckEmail.submitToAndorraCommerceAndConsumption", "https://www.comerc.ad/reclamacions/?id=fr"))
-                </p>
-            }
-            case Some(country) if Country.countries.filter(_.transfer).contains(country) => {
-                <p>
-                @Messages("ReportAckEmail.fraudInvestigatorsTransferReport")
-                </p>
-            }
-            case _ => {
-                <p>
-                @Html(Messages("ReportAckEmail.submitToEconsumerGov", "https://www.econsumer.gov/fr"))
-                </p>
-                <p>
-                @Html(Messages("ReportAckEmail.submitToPharos"))
-                </p>
-            }
+
+    @if(isDangerousProduct) {
+        @dangerousProductBlock
+    }
+
+    @report.status match {
+        case ReportStatus.InformateurInterne => {
+            <p>@Messages("ReportAckEmail.employeeOfReportedCompany")</p>
+            <p>@Messages("ReportAckEmail.reportNotSentToCompany")</p>
+            <p><b>@Messages("ReportAckEmail.fraudInvestigatorsInformed")</b></p>
         }
-        @views.html.fragments.chargeBack(report)
-    }
-    case ReportStatus.NA if report.tags.contains(ReportTag.ReponseConso) => {
-        <p>
-            <b>@Messages("ReportAckEmail.questionSubmitted")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.respondentWillContactIfNeeded")
-        </p>
-    }
-    case ReportStatus.NA => {
-        <p>
-            <b>@Messages("ReportAckEmail.reportSubmitted")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.reportNotTransmittedToCompany")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.fraudInvestigatorsInformedAndMayContact")
-        </p>
-    }
-    case _ if report.isContractualDispute() && report.companyId.isDefined => {
-        <p>
-            @Messages("ReportAckEmail.individualProblemReported")
-            @report.companyName.map(name => Messages("ReportAckEmail.companyNameExist", name)).getOrElse(report.websiteURL.websiteURL.map(url => Messages("ReportAckEmail.websiteExist", url)).getOrElse(""))
-            @Messages("ReportAckEmail.onSignalConso")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.individualActionsRecommended")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.pdfAttachmentUseful")
-        </p>
-        <p style="text-align: center;
-            padding: 20px">
-            <a href="@frontRoute.website.litige(report)" class="btn">
-            @Messages("ReportAckEmail.startIndividualActions")
-            </a>
-        </p>
-        @views.html.fragments.chargeBack(report)
-    }
-    case _ if report.companyId.isDefined => {
-        <p>
-            <b>@Messages("ReportAckEmail.reportSubmitted")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.whatWillHappen")
-        </p>
-        <p>
-            <b>@Messages("ReportAckEmail.companyInformedToCorrectIssue")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.emailNotificationUponCompanyReadingReport")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.companiesHaveTwoMonthsToRegisterAndViewReport")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.reportSentToFraudInvestigators")
-        </p>
-        <p>
-        @Html(Messages("ReportAckEmail.readOrNot"))
-        </p>
-    }
-    case _ => {
-        <p>
-            <b>@Messages("ReportAckEmail.reportSubmitted")</b>
-        </p>
-        <p>
-        @Messages("ReportAckEmail.reportNotTransmittedToCompanyExceptFrench")
-        </p>
-        <p>
-        @Messages("ReportAckEmail.fraudInvestigatorsInformed")
-        </p>
-    }
-}
-
-@if(report.tags.contains(ReportTag.CompagnieAerienne)) {
-    <p>
-    @Html(Messages("ReportAckEmail.knowYourRightsForAirCompensation", "https://droits-passagers-aeriens.aviation-civile.gouv.fr/"))
-    </p>
-}
-
-@if(report.tags.contains(ReportTag.ProduitDangereux)) {
-    <p>
-        <b>@Messages("ReportAckEmail.currentProductRecallCampaigns")</b>
-    </p>
-    <b>@Messages("ReportAckEmail.doNotConsumeProductsAndTakePhotos")</b>
-    @Messages("ReportAckEmail.takePhotosBeforeDisposal")
-
-    @Messages("ReportAckEmail.seekMedicalAdviceIfSymptoms")
-}
-
-    <p>@Messages("ReportAckEmail.goodbyeSignalConso")</p>
-
-    <p>
-        <i>@Messages("ReportAckEmail.signalConsoTeam")</i>
-    </p>
-
-@if(!report.isContractualDispute()) {
-    <div style="padding-bottom: 0.5em">
-        <div style="font-weight: bold;
-            text-align: center;
-            border-top: 1px solid #D3D3D3;
-            border-bottom: 1px solid #D3D3D3;
-            padding: 10px 0;
-            margin: 10px">@Messages("ReportAckEmail.reportDetails")</div>
-
-        <b>@Messages("ReportAckEmail.problem")</b>
-        <br/>
-        @ReportCategory.displayValue(report.category)
-        <br />
-        @SubcategoryLabel.translateSubcategories(report, subcategoryLabel).subcategories.map { subcategory =>
-            @subcategory
-            <br />
-        }
-
-        <br />
-        <b>@Messages("ReportAckEmail.description")</b>
-        <br/>
-        @report.details.map { detailInputValue =>
-            @Html(detailInputValue.label) @Html(detailInputValue.value)
-            <br/>
-        }
-
-        @if(files.length > 0) {
-            <br/>
-            @Messages("ReportAckEmail.attachments")
-            <ul>
-            @files.map { file =>
-                <li>
-                    @file.filename
-                </li>
+        case ReportStatus.NA if report.companyAddress.country.isDefined => {
+            @report.companyAddress.country.map { country =>
+                <p>@Html(Messages("ReportAckEmail.foreignCompany", play.twirl.api.HtmlFormat.escape(country.name)))</p>
+                @components.sectionTitle {@Messages("ReportAckEmail.whatWillHappen")}
+                <ul style="margin: 0; padding-left: 24px">
+                    @bullet(Html(Messages("ReportAckEmail.savedInDgccrfBases")))
+                    @if(foreignCountryKind(country) == "transfer") {
+                        @bullet(Html(Messages("ReportAckEmail.transferToForeignAuthorities")))
+                    }
+                </ul>
+                @foreignCountryKind(country) match {
+                    case "european" => {
+                        @components.sectionTitle {@Messages("ReportAckEmail.wantSolution")}
+                        <p style="margin: 0">@Messages("ReportAckEmail.europeanConsumerCenter")</p>
+                        @components.button("https://www.europe-consommateurs.eu", Messages("ReportAckEmail.contactEuropeanConsumerCenter"))
+                    }
+                    case "andorra" => {
+                        @components.sectionTitle {@Messages("ReportAckEmail.wantSolution")}
+                        <p style="margin: 0">@Messages("ReportAckEmail.andorraCommerceService")</p>
+                        @components.button("https://www.comerc.ad/reclamacions/?id=fr", Messages("ReportAckEmail.contactAndorraCommerceService"))
+                    }
+                    case "transfer" => {}
+                    case _ => {
+                        @components.sectionTitle {@Messages("ReportAckEmail.wantSolution")}
+                        <p style="margin: 0">@Messages("ReportAckEmail.econsumerGov")</p>
+                        @components.button("https://www.econsumer.gov/fr", Messages("ReportAckEmail.reportOnEconsumerGov"))
+                    }
+                }
+                @pharosBlock
             }
+            @views.html.fragments.chargeBack(report)
+        }
+        case ReportStatus.NA if report.tags.contains(ReportTag.ReponseConso) => {
+            <p>@Messages("ReportAckEmail.respondentWillContactIfNeeded")</p>
+        }
+        case ReportStatus.NA if report.companyId.isEmpty => {
+            @* Cas courant sans entreprise : pas de SIRET (site, influenceur, téléphone, train...) => statut NA à la création *@
+            @companyNotIdentifiedBlock
+        }
+        case ReportStatus.NA => {
+            @* Entreprise identifiée mais non transmise : tags masqués au pro (Bloctel, BauxPrecaire) ou SIRET avec adresse à l'étranger *@
+            <p>@Messages("ReportAckEmail.reportNotTransmittedToCompany")</p>
+            <p>@Messages("ReportAckEmail.fraudInvestigatorsInformedAndMayContact")</p>
+        }
+        case _ if report.isContractualDispute() && report.companyId.isDefined => {
+            <p>
+                @Messages("ReportAckEmail.individualProblemReported")
+                @companyName.map(name => Messages("ReportAckEmail.companyNameExist", name)).getOrElse(report.websiteURL.websiteURL.map(url => Messages("ReportAckEmail.websiteExist", url)).getOrElse(""))
+                @Messages("ReportAckEmail.onSignalConso")
+            </p>
+            <p>@Messages("ReportAckEmail.individualActionsRecommended")</p>
+            <p>@Messages("ReportAckEmail.pdfAttachmentUseful")</p>
+            @components.button(frontRoute.website.litige(report).toString, Messages("ReportAckEmail.startIndividualActions"))
+            @views.html.fragments.chargeBack(report)
+        }
+        case _ if report.companyId.isDefined => {
+            @components.sectionTitle {@Messages("ReportAckEmail.whatWillHappen")}
+            <ul style="margin: 0; padding-left: 24px">
+                @bullet(Html(Messages("ReportAckEmail.companyWillReceive", play.twirl.api.HtmlFormat.escape(companyName.getOrElse(Messages("ReportAckEmail.theCompany"))))))
+                @if(isDangerousProduct) {
+                    @bullet(Html(Messages("ReportAckEmail.emailWhenRead")))
+                } else {
+                    @bullet(Html(Messages("ReportAckEmail.informedWhenRead")))
+                }
+                @bullet(Html(Messages("ReportAckEmail.twoMonths")))
+                @bullet(Html(Messages("ReportAckEmail.reminders")))
+                @if(isDangerousProduct) {
+                    @bullet(Html(Messages("ReportAckEmail.savedInDgccrfOrDgal")))
+                } else {
+                    @bullet(Html(Messages("ReportAckEmail.savedInDgccrf")))
+                }
             </ul>
-        } else {
-            <br />
         }
+        case _ => {
+            @* Filet de sécurité : pas atteignable à la création (un statut autre que NA implique une entreprise rattachée) *@
+            @companyNotIdentifiedBlock
+        }
+    }
 
-        <b>@Messages("ReportAckEmail.company")</b>
-        <br/>
-        @if(report.companyAddress.isDefined) {
-            @views.html.fragments.proAddressForConsumer(maybeCompany)
-            <br/>
-        }
-        @if(report.websiteURL.websiteURL.isDefined) {
-            @Messages("ReportAckEmail.websiteURL", report.shortURL().get)
-            <br/>
-        }
-        @if(report.vendor.isDefined) {
-            @Messages("ReportAckEmail.vendorName", report.vendor.get)
-            <br/>
-        }
-        @if(report.influencer.isDefined) {
-            @Messages("ReportAckEmail.influencerName", report.influencer.map(_.name).getOrElse(""))
-            <br/>
-            @Messages("ReportAckEmail.socialNetwork", report.influencer.flatMap(_.socialNetwork.map(_.entryName))
-            .orElse(report.influencer.flatMap(_.otherSocialNetwork)).getOrElse(""))
-            <br/>
-        }
+    @if(report.tags.contains(ReportTag.CompagnieAerienne)) {
+        <p>@Html(Messages("ReportAckEmail.knowYourRightsForAirCompensation", "https://droits-passagers-aeriens.aviation-civile.gouv.fr/"))</p>
+    }
 
-        <br />
-        <b>@Messages("ReportAckEmail.consumer")</b>
-        <br/>
-        @Messages("ReportAckEmail.lastName", report.lastName)
-        <br />
-        @Messages("ReportAckEmail.firstName", report.firstName)
-        <br />
-        @Messages("ReportAckEmail.email", report.email)
-        <br/>
-        <br/>
-        @if(report.visibleToPro && report.companyId.isDefined) {
-            @if(report.contactAgreement) {
-                <b>@Messages("ReportAckEmail.yes")</b>
-            } else {
-                <b>@Messages("ReportAckEmail.no")</b>
-            }
-            <br/>
-        }
-    </div>
-}
+    @summaryBlock
+    @detailBlock
 
-@if(report.needWorkflowAttachment()) {
-    <div style="padding-bottom: 0.5em">
-        <div style="font-weight: bold;
-            text-align: center;
-            border-top: 1px solid #D3D3D3;
-            border-bottom: 1px solid #D3D3D3;
-            padding: 10px 0;
-            margin: 10px">@Messages("ReportAckEmail.understandSignalConso")</div>
-        @if(isPDF) {
-            <img src=@routes.Assets.versioned(Messages("attachment.report.step2.public.path")) style="max-width: 100%"/>
-        } else {
-            <img src="cid:@Messages("attachment.report.step2")" style="max-width: 100%"/>
-        }
-    </div>
-}
+    @components.signature()
 }
 
 @if(isPDF) {
-    @views.html.pdfs.emailAsPDFLayout(Messages("yourReport")) {
+    @views.html.pdfs.emailAsPDFLayout(Messages("ReportAckEmail.yourReport")) {
         @contentBlock()
     }
 } else {
-    @views.html.mails.layout(Messages("yourReport")) {
+    @views.html.mails.layout(Messages("ReportAckEmail.yourReport"), Some(preheader)) {
         @contentBlock()
     }
 }

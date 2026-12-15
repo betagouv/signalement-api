@@ -1,0 +1,11 @@
+@()(implicit messageProvider: MessagesProvider)
+<p>
+    @Messages("ConsumerEmail.regards")<br />
+    @Html(Messages("ConsumerEmail.team", brand()))
+</p>
+
+<hr style="border: none; border-top: 1px solid #cccccc; margin: 24px 0 16px" />
+
+<p style="font-size: 14px; color: #666666">
+    <a href="https://www.conso.gouv.fr/menu-principal/qui-sommes-nous/" style="color: #666666; text-decoration: underline">@Html(Messages("ConsumerEmail.about", brand()))</a>
+</p>
