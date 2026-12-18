@@ -1036,10 +1036,12 @@ class SignalConsoComponents(
         oldReportExportDeletionTask,
         oldReportsRgpdDeletionTask,
         subcategoryLabelTask,
-        companyAlbertLabelTask,
         companyReportCountViewRefresherTask,
         siretExtractionTask
       ),
+      if (applicationConfiguration.albert.enabled) {
+        List(companyAlbertLabelTask)
+      } else Nil,
       if (applicationConfiguration.task.probe.active) {
         probeOrchestrator.buildAllTasks()
       } else

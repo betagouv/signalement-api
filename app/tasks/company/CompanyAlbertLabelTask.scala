@@ -14,6 +14,8 @@ import java.time.OffsetDateTime
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 import scala.concurrent.duration._
+import scala.util.Success
+
 class CompanyAlbertLabelTask(
     actorSystem: ActorSystem,
     taskConfiguration: TaskConfiguration,
@@ -27,6 +29,7 @@ class CompanyAlbertLabelTask(
   override val taskSettings = FrequentTaskSettings(interval = 1.hour)
 
   private val COMPANIES_PROCESSED_EACH_RUN = 1000
+  private val MAX_CONSECUTIVE_FAILURES     = 5
 
   override def runTask(): Future[Unit] = {
     val outdatedCutoffDate = OffsetDateTime.now().minusMonths(2)
@@ -35,29 +38,43 @@ class CompanyAlbertLabelTask(
         outdatedCutoffDate,
         limit = COMPANIES_PROCESSED_EACH_RUN
       )
-      _ <- companies.foldLeft(Future.unit) { (previous, company) =>
-        for {
-          _ <- previous
-          _ <- processCompany(company)
-        } yield ()
-      }
+      _ <- processCompanies(companies, consecutiveFailures = 0)
     } yield ()
   }
 
-  private def processCompany(company: Company): Future[Unit] = {
+  // Stops the run when Albert looks unavailable, to avoid useless calls and SQL queries
+  private def processCompanies(companies: List[Company], consecutiveFailures: Int): Future[Unit] =
+    companies match {
+      case Nil => Future.unit
+      case _ if consecutiveFailures >= MAX_CONSECUTIVE_FAILURES =>
+        logger.warnWithTitle(
+          "albert_label_task_stopped",
+          s"Albert failed $consecutiveFailures times in a row, stopping until next run"
+        )
+        Future.unit
+      case company :: others =>
+        processCompany(company).flatMap { isSuccess =>
+          processCompanies(others, if (isSuccess) 0 else consecutiveFailures + 1)
+        }
+    }
+
+  // Returns false if the call to Albert failed
+  private def processCompany(company: Company): Future[Boolean] = {
     logger.infoWithTitle(s"albert_label_company", s"Will try to label company ${company.siret}")
     for {
-      maybeLabel <- albertOrchestrator.genActivityLabelForCompany(company)
+      result <- albertOrchestrator.genActivityLabelForCompany(company).transform(Success(_))
+      _ = result.failed.foreach(err => logger.error(s"Didn't get a result from Albert for ${company.siret}", err))
       _ <- companyRepository.update(
         company.id,
         company.copy(
-          albertActivityLabel = maybeLabel,
+          // Without a new label, we keep the previous one
+          albertActivityLabel = result.toOption.flatten.orElse(company.albertActivityLabel),
           // Process may fail for various reasons (ex: bad result from Albert, or no reports with description)
           // We still always update the date : we won't try to process this one again until it's expired
           albertUpdateDate = Some(OffsetDateTime.now())
         )
       )
-    } yield ()
+    } yield result.isSuccess
   }
 
 }
