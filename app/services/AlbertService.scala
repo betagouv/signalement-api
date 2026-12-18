@@ -28,6 +28,7 @@ import utils.Logs.RichLogger
 import java.util.UUID
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.concurrent.duration.DurationInt
 import scala.util.Success
 import scala.util.Failure
 import scala.util.Try
@@ -38,7 +39,15 @@ class AlbertService(albertConfiguration: AlbertConfiguration)(implicit ec: Execu
 
   private val backend: SttpBackend[Future, capabilities.WebSockets] = HttpClientFutureBackend()
 
-  private def chatCompletion(chatPrompt: String, model: AlbertModel = AlbertLarge): Future[Option[String]] = {
+  // When disabled, no call is ever made to Albert
+  val isEnabled: Boolean = albertConfiguration.enabled
+
+  private val requestTimeout = 30.seconds
+
+  private def chatCompletion(chatPrompt: String, model: AlbertModel = AlbertLarge): Future[Option[String]] =
+    if (isEnabled) callChatCompletion(chatPrompt, model) else Future.successful(None)
+
+  private def callChatCompletion(chatPrompt: String, model: AlbertModel): Future[Option[String]] = {
     val url = uri"https://albert.api.etalab.gouv.fr/v1/chat/completions"
     val modelStr = model match {
       case AlbertLarge => "albert-large"
@@ -68,6 +77,7 @@ class AlbertService(albertConfiguration: AlbertConfiguration)(implicit ec: Execu
         .post(url)
         .body(body)
         .response(asJson[JsValue])
+        .readTimeout(requestTimeout)
         .send(backend)
     } yield
       if (response.isSuccess) {
@@ -116,7 +126,7 @@ class AlbertService(albertConfiguration: AlbertConfiguration)(implicit ec: Execu
 
   def qualifyReportBasedOnCodeConso(report: Report): Future[Option[String]] =
     report.details.find(_.label == "Description :") match {
-      case Some(description) =>
+      case Some(description) if isEnabled =>
         val url = uri"https://albert.api.etalab.gouv.fr/v1/search"
         val body = Json.obj(
           "collections" -> Json.arr("831476c9-f326-44d6-a2d2-72adbf7e60a6", "1cfcccb5-4d11-46d7-84bf-807d51826175"),
@@ -129,6 +139,7 @@ class AlbertService(albertConfiguration: AlbertConfiguration)(implicit ec: Execu
           .post(url)
           .body(body)
           .response(asJson[JsValue])
+          .readTimeout(requestTimeout)
 
         request
           .send(backend)
@@ -146,7 +157,7 @@ class AlbertService(albertConfiguration: AlbertConfiguration)(implicit ec: Execu
               Future.successful(None)
             }
           }
-      case None => Future.successful(None)
+      case _ => Future.successful(None)
     }
 
   def labelCompanyActivity(companyId: UUID, selectedCompanyReportsDescriptions: Seq[String]): Future[Option[String]] =

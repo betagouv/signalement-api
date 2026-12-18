@@ -17,6 +17,7 @@ class AlbertOrchestrator(
 )(implicit ec: ExecutionContext) {
   final val logger = Logger(getClass)
 
+  // Fails if the call to Albert fails, so that the caller can tell an error from an absence of label
   def genActivityLabelForCompany(company: Company): Future[Option[String]] = {
     val maxReportsUsed = 5
     for {
@@ -29,17 +30,16 @@ class AlbertOrchestrator(
           logger.info(s"Couldn't find enough usable reports for Albert for ${company.siret}")
           Future.successful(None)
         case _ =>
-          albertService
-            .labelCompanyActivity(company.id, descriptions)
-            .recover { err =>
-              logger.error(s"Didn't get a result from Albert for ${company.siret}", err)
-              None
-            }
+          albertService.labelCompanyActivity(company.id, descriptions)
       }
     } yield maybeLabel
   }
 
-  def genProblemsForCompany(companyId: UUID): Future[Option[AlbertProblemsResult]] = {
+  def genProblemsForCompany(companyId: UUID): Future[Option[AlbertProblemsResult]] =
+    // Checked here to avoid fetching the reports for nothing
+    if (albertService.isEnabled) findProblemsForCompany(companyId) else Future.successful(None)
+
+  private def findProblemsForCompany(companyId: UUID): Future[Option[AlbertProblemsResult]] = {
     val maxReportsUsed = 30
     for {
       descriptions <- getLatestMeaningfulReportsDescsForCompany(

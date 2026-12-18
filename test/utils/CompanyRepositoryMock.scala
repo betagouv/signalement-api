@@ -43,7 +43,10 @@ class CompanyRepositoryMock(database: mutable.Map[UUID, Company] = mutable.Map.e
 
   override def findBySiren(siren: List[SIREN]): Future[List[Company]] = ???
 
-  override def findWithOutdatedAlbertActivityLabel(outdatedCutoffDate: OffsetDateTime, limit: Int) = ???
+  override def findWithOutdatedAlbertActivityLabel(
+      outdatedCutoffDate: OffsetDateTime,
+      limit: Int
+  ): Future[List[Company]] = ???
 
   override def updateBySiret(
       siret: SIRET,

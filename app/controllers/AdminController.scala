@@ -308,24 +308,26 @@ class AdminController(
 
   def generateAlbertReportAnalysis(reportId: UUID) =
     Act.secured.adminsAndReadonlyAndAgentsWithSSMVM.allowImpersonation.async { _ =>
-      for {
-        maybeReport          <- reportRepository.get(reportId)
-        report               <- maybeReport.liftTo[Future](AppError.ReportNotFound(reportId))
-        albertClassification <- albertService.classifyReport(report)
-        albertCodeConsoRes   <- albertService.qualifyReportBasedOnCodeConso(report)
-        maybeClassification = albertClassification.map(classificationJsonStr =>
-          AlbertClassification
-            .fromAlbertApi(
-              reportId,
-              Json.parse(classificationJsonStr),
-              albertCodeConsoRes.map(Json.parse)
-            )
-        )
-        _ <- maybeClassification match {
-          case Some(albert) => albertClassificationRepository.createOrUpdate(albert)
-          case None         => Future.unit
-        }
-      } yield NoContent
+      if (albertService.isEnabled) {
+        for {
+          maybeReport          <- reportRepository.get(reportId)
+          report               <- maybeReport.liftTo[Future](AppError.ReportNotFound(reportId))
+          albertClassification <- albertService.classifyReport(report)
+          albertCodeConsoRes   <- albertService.qualifyReportBasedOnCodeConso(report)
+          maybeClassification = albertClassification.map(classificationJsonStr =>
+            AlbertClassification
+              .fromAlbertApi(
+                reportId,
+                Json.parse(classificationJsonStr),
+                albertCodeConsoRes.map(Json.parse)
+              )
+          )
+          _ <- maybeClassification match {
+            case Some(albert) => albertClassificationRepository.createOrUpdate(albert)
+            case None         => Future.unit
+          }
+        } yield NoContent
+      } else Future.successful(NoContent)
     }
 
   def getAlbertReportAnalysis(reportId: UUID) =

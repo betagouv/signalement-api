@@ -1,3 +1,3 @@
 package config
 
-case class AlbertConfiguration(apiKey: String)
+case class AlbertConfiguration(enabled: Boolean, apiKey: String)
