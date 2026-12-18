@@ -3,7 +3,7 @@ import org.typelevel.scalacoptions.ScalacOptions
 name         := "signalement-api"
 organization := "fr.gouv.beta"
 
-version := "1.3.14"
+version := "1.3.15"
 
 scalaVersion := "2.13.16"
 
